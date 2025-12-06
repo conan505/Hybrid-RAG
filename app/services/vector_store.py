@@ -171,3 +171,46 @@ async def search_vectors(
         for point in results.points
     ]
 
+
+async def delete_document_vectors(
+    document_id: str,
+    collection_name: str | None = None,
+) -> int:
+    """Delete all vectors for a document.
+
+    Args:
+        document_id: Document ID to delete vectors for
+        collection_name: Optional custom collection name
+
+    Returns:
+        Number of vectors deleted (approximate)
+    """
+    settings = get_settings()
+    name = collection_name or settings.qdrant_collection
+    log = logger.bind(collection=name, document_id=document_id)
+
+    client = get_qdrant_client()
+
+    # Check if collection exists
+    if not client.collection_exists(name):
+        log.warning("Collection does not exist, nothing to delete")
+        return 0
+
+    # Delete by filter (all chunks with this document_id)
+    log.info("Deleting vectors for document")
+
+    result = client.delete(
+        collection_name=name,
+        points_selector=Filter(
+            must=[
+                FieldCondition(
+                    key="document_id",
+                    match=MatchValue(value=document_id),
+                )
+            ]
+        ),
+    )
+
+    log.info("Vectors deleted", status=result.status)
+    return 1  # Qdrant doesn't return count, just success status
+
