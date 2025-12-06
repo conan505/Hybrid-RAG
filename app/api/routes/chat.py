@@ -1,8 +1,11 @@
 """Chat and completion endpoints."""
 
+import json
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+from app.services.rag import query_rag, stream_rag
 
 
 router = APIRouter()
@@ -54,22 +57,72 @@ class QueryRequest(BaseModel):
 async def chat(request: ChatRequest) -> ChatResponse | StreamingResponse:
     """
     Chat with documents using RAG.
-    
+
     Flow:
     1. Extract query from latest message
-    2. Hybrid search for relevant chunks
+    2. Semantic search for relevant chunks
     3. Route to appropriate LLM (cost-aware)
     4. Generate response with context
     """
-    # TODO: Implement search
-    # TODO: Implement cost-aware routing
-    # TODO: Implement LLM call
-    # TODO: Implement streaming
-    
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Chat not yet implemented",
-    )
+    # Get the latest user message as the query
+    user_messages = [m for m in request.messages if m.role == "user"]
+    if not user_messages:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No user message found",
+        )
+
+    question = user_messages[-1].content
+
+    try:
+        if request.stream:
+            # Streaming response
+            iterator, sources, decision = await stream_rag(
+                question=question,
+                document_ids=request.document_ids,
+                model_preference=request.model_preference,
+            )
+
+            async def generate_stream():
+                """Generate SSE stream."""
+                # First send sources as metadata
+                yield f"data: {json.dumps({'type': 'sources', 'sources': [s.chunk_id for s in sources]})}\n\n"
+                yield f"data: {json.dumps({'type': 'model', 'provider': decision.provider.value})}\n\n"
+
+                # Stream content
+                async for chunk in iterator:
+                    yield f"data: {json.dumps({'type': 'content', 'text': chunk})}\n\n"
+
+                yield "data: [DONE]\n\n"
+
+            return StreamingResponse(
+                generate_stream(),
+                media_type="text/event-stream",
+            )
+        else:
+            # Non-streaming response
+            result = await query_rag(
+                question=question,
+                document_ids=request.document_ids,
+                model_preference=request.model_preference,
+            )
+
+            return ChatResponse(
+                message=ChatMessage(role="assistant", content=result.answer),
+                model_used=result.model_used,
+                context_chunks=[s.chunk_id for s in result.sources],
+                usage={
+                    "prompt_tokens": result.prompt_tokens,
+                    "completion_tokens": result.completion_tokens,
+                    "provider": result.provider,
+                    "routing_reason": result.routing_reason,
+                },
+            )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e),
+        )
 
 
 @router.post(
