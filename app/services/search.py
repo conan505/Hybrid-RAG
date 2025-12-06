@@ -10,7 +10,7 @@ import structlog
 from dataclasses import dataclass
 
 from app.services.embeddings import generate_query_embedding, generate_mock_embeddings
-from app.services.vector_store import search_vectors
+from app.services.vector_store import search_vectors, ensure_collection_exists
 from app.config import get_settings
 
 logger = structlog.get_logger(__name__)
@@ -45,9 +45,12 @@ async def semantic_search(
     """
     log = logger.bind(query=query[:50], limit=limit)
     log.info("Starting semantic search")
-    
+
     settings = get_settings()
-    
+
+    # Ensure collection exists (creates empty if not)
+    await ensure_collection_exists()
+
     # Generate query embedding
     if settings.cohere_api_key:
         query_embedding = await generate_query_embedding(query)

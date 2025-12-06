@@ -3,6 +3,8 @@
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
+from app.services.search import semantic_search as do_semantic_search
+
 
 router = APIRouter()
 
@@ -71,14 +73,39 @@ async def hybrid_search(request: HybridSearchRequest) -> SearchResponse:
 async def semantic_search(
     query: str = Query(..., min_length=1, max_length=1000),
     top_k: int = Query(default=5, ge=1, le=20),
+    document_id: str | None = Query(default=None, description="Filter by document"),
 ) -> SearchResponse:
     """Perform semantic-only search."""
-    # TODO: Implement semantic search
-    
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Semantic search not yet implemented",
-    )
+    try:
+        results = await do_semantic_search(
+            query=query,
+            limit=top_k,
+            document_id=document_id,
+        )
+
+        return SearchResponse(
+            query=query,
+            results=[
+                SearchResult(
+                    chunk_id=r.chunk_id,
+                    document_id=r.document_id,
+                    content=r.text,
+                    score=r.score,
+                    metadata={
+                        "filename": r.filename,
+                        "chunk_index": r.chunk_index,
+                    },
+                )
+                for r in results
+            ],
+            total_results=len(results),
+            search_type="semantic",
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Search failed: {e}",
+        )
 
 
 @router.get(
