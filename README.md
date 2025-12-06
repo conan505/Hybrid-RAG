@@ -2,7 +2,8 @@
 
 > A production-grade RAG platform featuring hybrid search, intelligent reranking, and cost-aware model routing.
 
-[![Go](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat&logo=go)](https://golang.org)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat&logo=python&logoColor=white)](https://python.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-009688?style=flat&logo=fastapi)](https://fastapi.tiangolo.com)
 [![Next.js](https://img.shields.io/badge/Next.js-14+-black?style=flat&logo=next.js)](https://nextjs.org)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -68,7 +69,7 @@ graph TB
 
 | Component | Technology | Free Limits |
 |-----------|------------|-------------|
-| **API Server** | Go 1.21+ | - |
+| **API Server** | Python 3.11+ / FastAPI | - |
 | **Frontend** | Next.js 14 | Vercel Free |
 | **Database** | Supabase Postgres | 500MB |
 | **File Storage** | Cloudflare R2 | 10GB, $0 egress |
@@ -84,28 +85,44 @@ graph TB
 
 ```
 hybrid-rag/
-├── cmd/
-│   └── server/          # Application entrypoint
-├── internal/
-│   ├── api/             # HTTP handlers & routes
-│   ├── config/          # Configuration management
-│   ├── models/          # Data models
-│   ├── repository/      # Database operations
-│   ├── services/        # Business logic
-│   │   ├── embedder/    # Cohere embedding service
-│   │   ├── llm/         # LLM gateway (Groq/Gemini)
-│   │   ├── parser/      # PDF parsing
-│   │   ├── reranker/    # Cohere reranking
-│   │   ├── router/      # Cost-aware routing
-│   │   └── search/      # Hybrid search logic
-│   ├── storage/         # R2 & Qdrant clients
-│   └── worker/          # Background job processor
-├── web/                 # Next.js frontend
-├── migrations/          # SQL migrations
-├── scripts/             # Utility scripts
-├── .env.example         # Environment template
-├── docker-compose.yml   # Local development
-├── Makefile            # Build commands
+├── app/
+│   ├── __init__.py
+│   ├── main.py              # FastAPI application entrypoint
+│   ├── config.py            # Pydantic Settings configuration
+│   ├── dependencies.py      # Dependency injection
+│   ├── api/
+│   │   ├── __init__.py
+│   │   ├── routes/          # API route handlers
+│   │   │   ├── documents.py # Upload & document management
+│   │   │   ├── search.py    # Query & retrieval
+│   │   │   └── chat.py      # Chat completions
+│   │   └── middleware.py    # CORS, logging, etc.
+│   ├── models/              # Pydantic & SQLAlchemy models
+│   │   ├── document.py
+│   │   ├── chunk.py
+│   │   └── job.py
+│   ├── services/            # Business logic
+│   │   ├── embedder.py      # Cohere embedding service
+│   │   ├── llm.py           # LLM gateway (Groq/Gemini)
+│   │   ├── parser.py        # PDF parsing
+│   │   ├── reranker.py      # Cohere reranking
+│   │   ├── router.py        # Cost-aware routing
+│   │   └── search.py        # Hybrid search logic
+│   ├── storage/             # External storage clients
+│   │   ├── r2.py            # Cloudflare R2
+│   │   ├── qdrant.py        # Vector database
+│   │   └── supabase.py      # Postgres client
+│   └── worker/              # Background job processor
+│       ├── __init__.py
+│       └── processor.py
+├── web/                     # Next.js frontend
+├── migrations/              # SQL migrations
+├── tests/                   # Test suite
+├── scripts/                 # Utility scripts
+├── .env.example             # Environment template
+├── pyproject.toml           # Python dependencies
+├── docker-compose.yml       # Local development
+├── Makefile                 # Build commands
 └── README.md
 ```
 
@@ -192,8 +209,8 @@ GEMINI_API_KEY=
 
 ## 🏆 Key Engineering Decisions
 
-### 1. Why Go for the Backend?
-> High concurrency with goroutines, low memory footprint, excellent for I/O-bound operations. Background workers run as goroutines, eliminating the need for separate worker processes.
+### 1. Why Python + FastAPI?
+> Rich ecosystem for AI/ML (LangChain patterns, first-class SDKs for all LLM providers). FastAPI provides async support, automatic OpenAPI docs, and Pydantic validation. Background workers use asyncio for concurrent processing.
 
 ### 2. Why Hybrid Search?
 > Pure vector search fails on exact terms (invoice numbers, dates, proper nouns). Combining semantic + keyword search with reranking achieves 40%+ better accuracy.
