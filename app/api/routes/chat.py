@@ -19,9 +19,13 @@ class ChatRequest(BaseModel):
     """Request model for chat completions."""
     
     messages: list[ChatMessage]
-    document_ids: list[str] | None = Field(default=None, description="Limit context to specific documents")
+    document_ids: list[str] | None = Field(
+        default=None, description="Limit context to specific documents"
+    )
     stream: bool = Field(default=True, description="Stream the response")
-    model_preference: str | None = Field(default=None, description="Force a specific model (groq/gemini)")
+    model_preference: str | None = Field(
+        default=None, description="Force a specific model (groq/gemini)"
+    )
 
 
 class ChatResponse(BaseModel):

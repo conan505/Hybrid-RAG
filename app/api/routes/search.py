@@ -40,7 +40,7 @@ class HybridSearchRequest(BaseModel):
     "/search",
     response_model=SearchResponse,
     summary="Hybrid search",
-    description="Search documents using hybrid (semantic + keyword) search with optional reranking.",
+    description="Search using hybrid (semantic + keyword) search with reranking.",
 )
 async def hybrid_search(request: HybridSearchRequest) -> SearchResponse:
     """

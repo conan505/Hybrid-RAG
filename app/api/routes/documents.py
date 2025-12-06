@@ -1,10 +1,23 @@
 """Document upload and management endpoints."""
 
-from fastapi import APIRouter, UploadFile, File, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
+from app.models.document import Document, DocumentStatus
+from app.services.database import get_db
+from app.storage.r2 import upload_to_r2
 
 router = APIRouter()
+
+# Allowed file types and max size
+ALLOWED_MIME_TYPES = {
+    "application/pdf": ".pdf",
+    "text/plain": ".txt",
+}
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 
 class DocumentUploadResponse(BaseModel):
@@ -31,27 +44,80 @@ class DocumentStatusResponse(BaseModel):
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
     summary="Upload a document",
-    description="Upload a PDF document for processing. Returns immediately with a job ID.",
+    description="Upload a PDF or TXT file for processing. Returns immediately with document ID.",
 )
 async def upload_document(
-    file: UploadFile = File(..., description="PDF file to upload"),
+    file: UploadFile = File(..., description="PDF or TXT file to upload"),
+    db: AsyncSession = Depends(get_db),
 ) -> DocumentUploadResponse:
     """
     Upload a document for processing.
-    
-    The document will be:
-    1. Validated (file type, size)
-    2. Stored in R2
-    3. Queued for background processing (chunking, embedding)
+
+    Flow:
+    1. Validate file type and size
+    2. Upload to R2 storage
+    3. Create document record in database (status: pending)
+    4. Background worker will process it (chunking, embedding)
     """
-    # TODO: Implement file validation
-    # TODO: Upload to R2
-    # TODO: Create job in database
-    # TODO: Queue for processing
-    
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Document upload not yet implemented",
+    settings = get_settings()
+
+    # Step 1: Validate file type
+    content_type = file.content_type or "application/octet-stream"
+    if content_type not in ALLOWED_MIME_TYPES:
+        allowed = list(ALLOWED_MIME_TYPES.keys())
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"File type '{content_type}' not allowed. Allowed: {allowed}",
+        )
+
+    # Step 2: Read file content and validate size
+    file_content = await file.read()
+    file_size = len(file_content)
+
+    if file_size > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"File too large. Maximum size: {MAX_FILE_SIZE // (1024*1024)} MB",
+        )
+
+    if file_size == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File is empty",
+        )
+
+    # Step 3: Upload to R2
+    # Skip if R2 not configured (for local testing)
+    r2_key = ""
+    if settings.r2_account_id:
+        r2_key = await upload_to_r2(
+            file_content=file_content,
+            filename=file.filename or "unnamed",
+            content_type=content_type,
+        )
+    else:
+        # Local dev mode - generate a fake key
+        import uuid
+        r2_key = f"local/{uuid.uuid4()}/{file.filename or 'unnamed'}"
+
+    # Step 4: Create document record
+    document = Document(
+        filename=file.filename or "unnamed",
+        file_type=content_type,
+        file_size=file_size,
+        r2_key=r2_key,
+        status=DocumentStatus.PENDING,
+    )
+    db.add(document)
+    await db.flush()  # Get the generated ID
+
+    # TODO: In Day 3, we'll add background processing here
+
+    return DocumentUploadResponse(
+        document_id=document.id,
+        filename=document.filename,
+        status=document.status.value,
+        message="Document uploaded. Processing will begin shortly.",
     )
 
 
@@ -61,13 +127,28 @@ async def upload_document(
     summary="Get document processing status",
     description="Check the processing status of an uploaded document.",
 )
-async def get_document_status(document_id: str) -> DocumentStatusResponse:
+async def get_document_status(
+    document_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> DocumentStatusResponse:
     """Get the processing status of a document."""
-    # TODO: Fetch status from database
-    
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Document status not yet implemented",
+    result = await db.execute(
+        select(Document).where(Document.id == document_id)
+    )
+    document = result.scalar_one_or_none()
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document {document_id} not found",
+        )
+
+    return DocumentStatusResponse(
+        document_id=document.id,
+        filename=document.filename,
+        status=document.status.value,
+        chunks_processed=document.chunk_count,
+        error=document.error_message,
     )
 
 
@@ -76,14 +157,25 @@ async def get_document_status(document_id: str) -> DocumentStatusResponse:
     summary="List all documents",
     description="Get a list of all uploaded documents.",
 )
-async def list_documents() -> list[DocumentStatusResponse]:
-    """List all documents."""
-    # TODO: Fetch documents from database
-    
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Document listing not yet implemented",
+async def list_documents(
+    db: AsyncSession = Depends(get_db),
+) -> list[DocumentStatusResponse]:
+    """List all documents, ordered by creation date (newest first)."""
+    result = await db.execute(
+        select(Document).order_by(Document.created_at.desc())
     )
+    documents = result.scalars().all()
+
+    return [
+        DocumentStatusResponse(
+            document_id=doc.id,
+            filename=doc.filename,
+            status=doc.status.value,
+            chunks_processed=doc.chunk_count,
+            error=doc.error_message,
+        )
+        for doc in documents
+    ]
 
 
 @router.delete(
@@ -92,14 +184,29 @@ async def list_documents() -> list[DocumentStatusResponse]:
     summary="Delete a document",
     description="Delete a document and all its associated chunks.",
 )
-async def delete_document(document_id: str) -> None:
-    """Delete a document and its chunks."""
-    # TODO: Delete from R2
-    # TODO: Delete from Qdrant
-    # TODO: Delete from database
-    
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Document deletion not yet implemented",
+async def delete_document(
+    document_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a document and its chunks.
+
+    Note: R2 and Qdrant cleanup will be added later.
+    For now, just deletes from database.
+    """
+    result = await db.execute(
+        select(Document).where(Document.id == document_id)
     )
+    document = result.scalar_one_or_none()
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document {document_id} not found",
+        )
+
+    # TODO: Delete from R2 (settings.r2_bucket_name, document.r2_key)
+    # TODO: Delete vectors from Qdrant
+
+    await db.delete(document)
+    # Commit happens automatically via get_db dependency
 

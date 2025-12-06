@@ -21,7 +21,11 @@ structlog.configure(
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
         structlog.processors.UnicodeDecoder(),
-        structlog.dev.ConsoleRenderer() if get_settings().is_development else structlog.processors.JSONRenderer(),
+        (
+            structlog.dev.ConsoleRenderer()
+            if get_settings().is_development
+            else structlog.processors.JSONRenderer()
+        ),
     ],
     wrapper_class=structlog.stdlib.BoundLogger,
     context_class=dict,
@@ -41,18 +45,33 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         environment=settings.env,
         port=settings.port,
     )
-    
-    # Startup: Initialize connections, warm up caches, etc.
-    # TODO: Initialize database connection pool
+
+    # Startup: Initialize database
+    if settings.supabase_db_url:
+        try:
+            from app.services.database import init_db
+            await init_db()
+            logger.info("Database initialized")
+        except Exception as e:
+            logger.warning("Database init failed (will retry on first request)", error=str(e))
+    else:
+        logger.warning("Database not configured - running in limited mode")
+
     # TODO: Initialize Qdrant client
     # TODO: Initialize R2 client
-    
+
     yield
-    
+
     # Shutdown: Clean up resources
     logger.info("Shutting down HybridRAG API")
-    # TODO: Close database connections
-    # TODO: Close client connections
+
+    if settings.supabase_db_url:
+        try:
+            from app.services.database import close_db
+            await close_db()
+            logger.info("Database connections closed")
+        except Exception as e:
+            logger.warning("Database close failed", error=str(e))
 
 
 def create_app() -> FastAPI:
