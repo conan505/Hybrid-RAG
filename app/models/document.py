@@ -86,5 +86,63 @@ class Document(Base):
     )
     
     def __repr__(self) -> str:
-        return f"<Document {self.id[:8]}... {self.filename} ({self.status.value})>"
+        id_preview = self.id[:8] if self.id else "NEW"
+        status_val = self.status.value if self.status else "unknown"
+        return f"<Document {id_preview}... {self.filename} ({status_val})>"
+
+
+class DocumentChunk(Base):
+    """Individual chunk from a processed document.
+
+    Why store chunks in DB?
+    - Text is needed for keyword search (full-text search)
+    - Text is returned in search results for context
+    - Qdrant stores only vectors + metadata, not full text
+
+    Attributes:
+        id: Unique chunk identifier
+        document_id: Parent document reference
+        chunk_index: Position in document (0, 1, 2...)
+        text: The actual chunk content
+        char_start: Starting character offset in original document
+        char_end: Ending character offset
+        created_at: When chunk was created
+    """
+
+    __tablename__ = "document_chunks"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4())
+    )
+
+    # Foreign key to document
+    document_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        index=True,  # Fast lookup by document
+    )
+
+    # Position in document
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    # Chunk content
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+
+    # Character offsets (useful for highlighting in UI)
+    char_start: Mapped[int] = mapped_column(Integer, nullable=False)
+    char_end: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    # Timestamp
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False
+    )
+
+    def __repr__(self) -> str:
+        id_preview = self.id[:8] if self.id else "NEW"
+        doc_preview = self.document_id[:8] if self.document_id else "?"
+        return f"<Chunk {id_preview}... doc={doc_preview} idx={self.chunk_index}>"
 
