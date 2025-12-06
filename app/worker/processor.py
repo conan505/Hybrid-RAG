@@ -19,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.document import Document, DocumentChunk, DocumentStatus
 from app.services.database import get_session_factory
 from app.services.document_processor import process_document
+from app.services.embeddings import generate_embeddings, generate_mock_embeddings
+from app.services.vector_store import upsert_vectors
 from app.storage.r2 import download_from_r2
 from app.config import get_settings
 
@@ -69,10 +71,37 @@ async def process_pending_document(
         if not result.success:
             raise ValueError(result.error)
         
-        # Step 3: Save chunks to database
-        log.info("Saving chunks", num_chunks=len(result.chunks))
+        # Step 3: Generate embeddings
+        log.info("Generating embeddings", num_chunks=len(result.chunks))
+        chunk_texts = [chunk.text for chunk in result.chunks]
+
+        if settings.cohere_api_key:
+            embeddings = await generate_embeddings(chunk_texts)
+        else:
+            log.warning("COHERE_API_KEY not set, using mock embeddings")
+            embeddings = await generate_mock_embeddings(chunk_texts)
+
+        # Step 4: Save chunks to database and vector store
+        log.info("Saving chunks to database")
+        chunk_ids = []
+        metadata_list = []
+
         for chunk in result.chunks:
+            # Generate chunk ID
+            chunk_id = f"{document.id}_{chunk.index}"
+            chunk_ids.append(chunk_id)
+
+            # Prepare metadata for Qdrant
+            metadata_list.append({
+                "document_id": document.id,
+                "chunk_index": chunk.index,
+                "filename": document.filename,
+                "text": chunk.text,  # Store text for retrieval
+            })
+
+            # Save to database
             db_chunk = DocumentChunk(
+                id=chunk_id,
                 document_id=document.id,
                 chunk_index=chunk.index,
                 text=chunk.text,
@@ -80,8 +109,16 @@ async def process_pending_document(
                 char_end=chunk.end_char,
             )
             session.add(db_chunk)
-        
-        # Step 4: Update document status
+
+        # Step 5: Store embeddings in Qdrant
+        log.info("Storing embeddings in Qdrant")
+        await upsert_vectors(
+            chunk_ids=chunk_ids,
+            embeddings=embeddings,
+            metadata=metadata_list,
+        )
+
+        # Step 6: Update document status
         document.status = DocumentStatus.COMPLETED
         document.chunk_count = len(result.chunks)
         document.error_message = None
