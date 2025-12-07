@@ -112,7 +112,7 @@ class DocumentChunk(Base):
     __tablename__ = "document_chunks"
 
     id: Mapped[str] = mapped_column(
-        String(36),
+        String(50),  # UUID (36) + "_" + chunk_index (up to 10 digits)
         primary_key=True,
         default=lambda: str(uuid.uuid4())
     )

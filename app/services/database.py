@@ -27,12 +27,12 @@ def get_engine():
     if _engine is None:
         settings = get_settings()
         
-        if not settings.supabase_db_url:
-            raise RuntimeError("SUPABASE_DB_URL not configured")
-        
+        if not settings.database_url:
+            raise RuntimeError("DATABASE_URL not configured")
+
         # Convert postgres:// to postgresql+asyncpg://
         # Supabase gives postgres://, but SQLAlchemy async needs postgresql+asyncpg://
-        db_url = settings.supabase_db_url
+        db_url = settings.database_url
         if db_url.startswith("postgres://"):
             db_url = db_url.replace("postgres://", "postgresql+asyncpg://", 1)
         elif db_url.startswith("postgresql://"):
@@ -43,6 +43,8 @@ def get_engine():
             echo=settings.debug,  # Log SQL in debug mode
             pool_size=5,          # Connection pool size
             max_overflow=10,      # Extra connections allowed
+            pool_pre_ping=True,   # Check connection health before use
+            pool_recycle=300,     # Recycle connections after 5 minutes (Supabase timeout)
         )
     
     return _engine

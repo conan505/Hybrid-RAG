@@ -17,6 +17,7 @@ from qdrant_client.models import (
     Filter,
     FieldCondition,
     MatchValue,
+    PayloadSchemaType,
 )
 
 from app.config import get_settings
@@ -74,7 +75,13 @@ async def ensure_collection_exists(collection_name: str | None = None) -> None:
                 distance=Distance.COSINE,  # Cosine similarity for text
             ),
         )
-        logger.info("Collection created", collection=name)
+        # Create index on document_id for efficient filtering/deletion
+        client.create_payload_index(
+            collection_name=name,
+            field_name="document_id",
+            field_schema=PayloadSchemaType.KEYWORD,
+        )
+        logger.info("Collection created with document_id index", collection=name)
     else:
         logger.debug("Collection already exists", collection=name)
 

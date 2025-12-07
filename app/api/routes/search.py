@@ -47,21 +47,41 @@ class HybridSearchRequest(BaseModel):
 async def hybrid_search(request: HybridSearchRequest) -> SearchResponse:
     """
     Perform hybrid search across documents.
-    
-    Combines:
-    1. Semantic search (Qdrant vector similarity)
-    2. Keyword search (Postgres tsvector)
-    3. Reranking (Cohere) for best results
+
+    Currently uses semantic search with reranking.
+    Keyword search will be added in a future update.
     """
-    # TODO: Implement semantic search
-    # TODO: Implement keyword search
-    # TODO: Merge results
-    # TODO: Apply reranking
-    
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Search not yet implemented",
-    )
+    try:
+        # Use semantic search (reranking is built-in)
+        results = await do_semantic_search(
+            query=request.query,
+            limit=request.top_k,
+            document_id=request.document_ids[0] if request.document_ids else None,
+        )
+
+        return SearchResponse(
+            query=request.query,
+            results=[
+                SearchResult(
+                    chunk_id=r.chunk_id,
+                    document_id=r.document_id,
+                    content=r.text,
+                    score=r.score,
+                    metadata={
+                        "filename": r.filename,
+                        "chunk_index": r.chunk_index,
+                    },
+                )
+                for r in results
+            ],
+            total_results=len(results),
+            search_type="semantic",  # Will be "hybrid" when keyword search is added
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Search failed: {e}",
+        )
 
 
 @router.get(

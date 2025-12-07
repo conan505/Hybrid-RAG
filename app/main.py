@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     )
 
     # Startup: Initialize database
-    if settings.supabase_db_url:
+    if settings.database_url:
         try:
             from app.services.database import init_db
             await init_db()
@@ -65,7 +65,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Shutdown: Clean up resources
     logger.info("Shutting down HybridRAG API")
 
-    if settings.supabase_db_url:
+    if settings.database_url:
         try:
             from app.services.database import close_db
             await close_db()

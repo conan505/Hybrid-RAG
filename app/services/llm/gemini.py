@@ -16,8 +16,8 @@ from app.services.llm.groq import LLMResponse  # Reuse dataclass
 
 logger = structlog.get_logger(__name__)
 
-# Default model - Gemini 1.5 Flash (fast, good balance)
-DEFAULT_MODEL = "gemini-1.5-flash"
+# Default model - Gemini 2.5 Flash (fast, good balance)
+DEFAULT_MODEL = "gemini-2.5-flash"
 
 
 def configure_gemini() -> None:
