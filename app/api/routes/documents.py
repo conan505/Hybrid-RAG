@@ -1,6 +1,6 @@
 """Document upload and management endpoints."""
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -210,3 +210,58 @@ async def delete_document(
     await db.delete(document)
     # Commit happens automatically via get_db dependency
 
+
+@router.post(
+    "/documents/{document_id}/process",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Process a pending document",
+    description="Trigger processing for a pending document (extract, chunk, embed, store).",
+)
+async def process_document_endpoint(
+    document_id: str,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Trigger document processing.
+
+    This endpoint triggers background processing for a pending document.
+    The document must be in 'pending' status.
+    """
+    from app.worker.processor import process_pending_document
+    from app.services.database import get_session_factory
+
+    result = await db.execute(
+        select(Document).where(Document.id == document_id)
+    )
+    document = result.scalar_one_or_none()
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document {document_id} not found",
+        )
+
+    if document.status != DocumentStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Document is not pending (status: {document.status.value})",
+        )
+
+    # Process in background
+    async def process_in_background():
+        session_factory = get_session_factory()
+        async with session_factory() as session:
+            result = await session.execute(
+                select(Document).where(Document.id == document_id)
+            )
+            doc = result.scalar_one_or_none()
+            if doc:
+                await process_pending_document(session, doc)
+
+    background_tasks.add_task(process_in_background)
+
+    return {
+        "document_id": document_id,
+        "status": "processing",
+        "message": "Document processing started",
+    }
