@@ -19,7 +19,7 @@ import cohere
 from dataclasses import dataclass
 
 from app.config import get_settings
-from app.services.search import SearchResult
+from app.models.search import SearchResult  # Shared model to avoid circular import
 
 logger = structlog.get_logger(__name__)
 
