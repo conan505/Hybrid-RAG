@@ -19,6 +19,11 @@ ALLOWED_MIME_TYPES = {
 }
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
+# Cost protection limits (to stay within free tier)
+# R2 Free Tier: 10GB storage, 1M Class A ops/month, 10M Class B ops/month
+MAX_TOTAL_STORAGE_GB = 5  # Stay well under 10GB free tier
+MAX_DOCUMENTS = 50  # Limit total documents to prevent cost overrun
+
 
 class DocumentUploadResponse(BaseModel):
     """Response model for document upload."""
@@ -60,6 +65,32 @@ async def upload_document(
     4. Background worker will process it (chunking, embedding)
     """
     settings = get_settings()
+
+    # COST PROTECTION: Check document count limit before upload
+    from sqlalchemy import func
+    doc_count_result = await db.execute(
+        select(func.count(Document.id))
+    )
+    doc_count = doc_count_result.scalar() or 0
+
+    if doc_count >= MAX_DOCUMENTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Document limit reached ({MAX_DOCUMENTS}). Delete some documents before uploading new ones. This limit protects against unexpected cloud costs.",
+        )
+
+    # COST PROTECTION: Check total storage usage
+    storage_result = await db.execute(
+        select(func.sum(Document.file_size))
+    )
+    total_storage = storage_result.scalar() or 0
+    max_storage_bytes = MAX_TOTAL_STORAGE_GB * 1024 * 1024 * 1024
+
+    if total_storage >= max_storage_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Storage limit reached ({MAX_TOTAL_STORAGE_GB}GB). Delete some documents before uploading new ones. This limit protects against unexpected cloud costs.",
+        )
 
     # Step 1: Validate file type
     content_type = file.content_type or "application/octet-stream"
