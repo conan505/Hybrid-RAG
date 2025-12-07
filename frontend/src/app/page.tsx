@@ -1,64 +1,108 @@
-import Image from "next/image";
+"use client";
+
+/**
+ * Main page - HybridRAG interface.
+ *
+ * Layout:
+ * - Left sidebar: Document upload and list
+ * - Right main area: Chat interface
+ */
+
+import { useState, useEffect, useCallback } from "react";
+import FileUpload from "@/components/FileUpload";
+import DocumentList from "@/components/DocumentList";
+import Chat from "@/components/Chat";
+import { Document, listDocuments } from "@/lib/api";
 
 export default function Home() {
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Load documents on mount
+  const loadDocuments = useCallback(async () => {
+    try {
+      const docs = await listDocuments();
+      setDocuments(docs);
+    } catch (err) {
+      console.error("Failed to load documents:", err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDocuments();
+  }, [loadDocuments]);
+
+  // Handle new upload
+  const handleUploadComplete = (doc: Document) => {
+    setDocuments((prev) => [doc, ...prev]);
+  };
+
+  // Handle document selection
+  const handleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  // Handle document deletion
+  const handleDelete = (id: string) => {
+    setDocuments((prev) => prev.filter((doc) => doc.id !== id));
+    setSelectedIds((prev) => prev.filter((x) => x !== id));
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <div className="flex h-screen bg-white dark:bg-gray-900">
+      {/* Left Sidebar - Documents */}
+      <aside className="w-80 border-r dark:border-gray-700 flex flex-col">
+        <div className="p-4 border-b dark:border-gray-700">
+          <h1 className="text-xl font-bold text-gray-800 dark:text-white">
+            HybridRAG
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-sm text-gray-500 mt-1">
+            Chat with your documents
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        {/* Upload */}
+        <div className="p-4 border-b dark:border-gray-700">
+          <FileUpload onUploadComplete={handleUploadComplete} />
         </div>
+
+        {/* Document list */}
+        <div className="flex-1 overflow-y-auto p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-semibold text-gray-600 dark:text-gray-300">
+              Documents
+            </h2>
+            {selectedIds.length > 0 && (
+              <button
+                onClick={() => setSelectedIds([])}
+                className="text-xs text-blue-500 hover:underline"
+              >
+                Clear selection
+              </button>
+            )}
+          </div>
+
+          {isLoading ? (
+            <div className="text-center py-8 text-gray-400">Loading...</div>
+          ) : (
+            <DocumentList
+              documents={documents}
+              selectedIds={selectedIds}
+              onSelect={handleSelect}
+              onDelete={handleDelete}
+            />
+          )}
+        </div>
+      </aside>
+
+      {/* Main Chat Area */}
+      <main className="flex-1 flex flex-col">
+        <Chat documentIds={selectedIds.length > 0 ? selectedIds : undefined} />
       </main>
     </div>
   );
